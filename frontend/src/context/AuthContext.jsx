@@ -1,5 +1,14 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { apiRequest, TOKEN_STORAGE_KEY } from '../services/apiClient';
+import { apiRequest, IS_AWS_MODE } from '../services/apiClient';
+import {
+  clearCognitoSession,
+  cognitoConfirmForgotPassword,
+  cognitoForgotPassword,
+  cognitoLogin,
+  cognitoLogout,
+  cognitoRegister,
+  getValidCognitoIdToken
+} from '../services/cognitoAuth';
 
 const AuthContext = createContext(null);
 
@@ -8,8 +17,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (!token) {
+    if (IS_AWS_MODE && !getValidCognitoIdToken()) {
       setLoading(false);
       return;
     }
@@ -19,7 +27,7 @@ export function AuthProvider({ children }) {
         setUser(data.user);
       })
       .catch(() => {
-        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        if (IS_AWS_MODE) clearCognitoSession();
         setUser(null);
       })
       .finally(() => {
@@ -28,31 +36,51 @@ export function AuthProvider({ children }) {
   }, []);
 
   const login = async (email, password) => {
+    if (IS_AWS_MODE) {
+      await cognitoLogin(email, password);
+      const me = await apiRequest('/auth/me');
+      setUser(me.user);
+      return me.user;
+    }
+
     const data = await apiRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password })
     });
-    localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
     setUser(data.user);
     return data.user;
   };
 
   const register = async (payload) => {
+    if (IS_AWS_MODE) {
+      await cognitoRegister(payload);
+      throw new Error('Registration submitted. Please verify your email and sign in.');
+    }
+
     const data = await apiRequest('/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
-    localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
     setUser(data.user);
     return data.user;
   };
 
-  const logout = () => {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-    setUser(null);
+  const logout = async () => {
+    try {
+      if (IS_AWS_MODE) {
+        await cognitoLogout();
+      } else {
+        await apiRequest('/auth/logout', { method: 'POST' });
+      }
+    } finally {
+      setUser(null);
+    }
   };
 
   const forgotPassword = async (email) => {
+    if (IS_AWS_MODE) {
+      return cognitoForgotPassword(email);
+    }
     return apiRequest('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ email })
@@ -60,6 +88,9 @@ export function AuthProvider({ children }) {
   };
 
   const resetPassword = async (payload) => {
+    if (IS_AWS_MODE) {
+      return cognitoConfirmForgotPassword(payload);
+    }
     return apiRequest('/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify(payload)

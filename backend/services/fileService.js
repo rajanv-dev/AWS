@@ -25,7 +25,7 @@ function useAwsS3() {
 }
 
 function sanitizeFileName(name) {
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  return name.replace(/\.\.+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
 async function recordFileLog(tenantId, actor, action, resource, severity = 'INFO') {

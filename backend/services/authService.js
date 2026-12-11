@@ -3,6 +3,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { hashPassword, localStore, verifyPassword } from './localStore.js';
 
 const JWT_SECRET = process.env.JWT_LOCAL_SECRET || 'dev-only-change-before-use';
+if (process.env.NODE_ENV === 'production' && JWT_SECRET === 'dev-only-change-before-use') {
+  throw new Error('FATAL: JWT_LOCAL_SECRET must be configured in production');
+}
 const TOKEN_TTL = '8h';
 
 function sanitizeUser(user) {
@@ -31,12 +34,12 @@ export function signAuthToken(user) {
       'custom:role': user.role
     },
     JWT_SECRET,
-    { expiresIn: TOKEN_TTL }
+    { algorithm: 'HS256', expiresIn: TOKEN_TTL }
   );
 }
 
 export function verifyAuthToken(token) {
-  return jwt.verify(token, JWT_SECRET);
+  return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
 }
 
 export async function loginUser({ email, password }) {

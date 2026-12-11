@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  TenantCloud - Serverless Multi-Tenant SaaS Platform (ap-south-1 Mumbai)
-  Configured strictly for AWS Free Tier / Always Free limits (Rs. 0 target).
+  TenantCloud - Production-Oriented Serverless Multi-Tenant SaaS Platform
+  Configured within AWS Free Tier / Always Free limits (multi-region compatible).
 
 Parameters:
   EnvironmentName:
@@ -12,7 +12,7 @@ Parameters:
   FrontendOrigin:
     Type: String
     Default: http://localhost:5173
-    Description: Allowed CORS origin (Amplify URL in production)
+    Description: Allowed CORS origin (Amplify HTTPS URL in production)
 
 Globals:
   Function:
@@ -39,10 +39,8 @@ Resources:
     Type: AWS::Cognito::UserPool
     Properties:
       UserPoolName: !Sub tenantcloud-users-${EnvironmentName}
-      UsernameAttributes:
-        - email
-      AutoVerifiedAttributes:
-        - email
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
       Policies:
         PasswordPolicy:
           MinimumLength: 8
@@ -65,6 +63,14 @@ Resources:
       ClientName: !Sub tenantcloud-spa-${EnvironmentName}
       UserPoolId: !Ref TenantCloudUserPool
       GenerateSecret: false
+      ReadAttributes:
+        - email
+        - name
+        - custom:tenantId
+        - custom:role
+      WriteAttributes:
+        - email
+        - name
       ExplicitAuthFlows:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_USER_PASSWORD_AUTH
@@ -82,49 +88,31 @@ Resources:
         ReadCapacityUnits: 5
         WriteCapacityUnits: 5
       AttributeDefinitions:
-        - AttributeName: PK
-          AttributeType: S
-        - AttributeName: SK
-          AttributeType: S
-        - AttributeName: GSI1PK
-          AttributeType: S
-        - AttributeName: GSI1SK
-          AttributeType: S
-        - AttributeName: GSI2PK
-          AttributeType: S
-        - AttributeName: GSI2SK
-          AttributeType: S
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+        - { AttributeName: GSI1PK, AttributeType: S }
+        - { AttributeName: GSI1SK, AttributeType: S }
+        - { AttributeName: GSI2PK, AttributeType: S }
+        - { AttributeName: GSI2SK, AttributeType: S }
       KeySchema:
-        - AttributeName: PK
-          KeyType: HASH
-        - AttributeName: SK
-          KeyType: RANGE
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
       GlobalSecondaryIndexes:
         - IndexName: GSI1
           KeySchema:
-            - AttributeName: GSI1PK
-              KeyType: HASH
-            - AttributeName: GSI1SK
-              KeyType: RANGE
-          Projection:
-            ProjectionType: ALL
-          ProvisionedThroughput:
-            ReadCapacityUnits: 5
-            WriteCapacityUnits: 5
+            - { AttributeName: GSI1PK, KeyType: HASH }
+            - { AttributeName: GSI1SK, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+          ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
         - IndexName: GSI2
           KeySchema:
-            - AttributeName: GSI2PK
-              KeyType: HASH
-            - AttributeName: GSI2SK
-              KeyType: RANGE
-          Projection:
-            ProjectionType: ALL
-          ProvisionedThroughput:
-            ReadCapacityUnits: 5
-            WriteCapacityUnits: 5
+            - { AttributeName: GSI2PK, KeyType: HASH }
+            - { AttributeName: GSI2SK, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+          ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
 
   # ---------------------------------------------------------------------------
-  # 3. Amazon S3 Private Bucket (Block Public Access + SSE-S3)
+  # 3. Amazon S3 Private Bucket (Block Public Access + SSE-S3 AES256)
   # ---------------------------------------------------------------------------
   TenantCloudFilesBucket:
     Type: AWS::S3::Bucket
@@ -143,8 +131,7 @@ Resources:
         CorsRules:
           - AllowedHeaders: ['*']
             AllowedMethods: [GET, PUT]
-            AllowedOrigins:
-              - !Ref FrontendOrigin
+            AllowedOrigins: [!Ref FrontendOrigin]
             MaxAge: 300
 
   # ---------------------------------------------------------------------------
@@ -154,31 +141,25 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       StageName: api
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
       CorsConfiguration:
-        AllowOrigins:
-          - !Ref FrontendOrigin
-        AllowHeaders:
-          - Authorization
-          - Content-Type
-          - X-Tenant-Id
-        AllowMethods:
-          - GET
-          - POST
-          - PATCH
-          - DELETE
-          - OPTIONS
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowCredentials: true
+        AllowHeaders: [Authorization, Content-Type, X-Tenant-Id, X-CSRF-Token]
+        AllowMethods: [GET, POST, PATCH, DELETE, OPTIONS]
       Auth:
         DefaultAuthorizer: CognitoJwtAuthorizer
         Authorizers:
           CognitoJwtAuthorizer:
             JwtConfiguration:
               issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${TenantCloudUserPool}
-              audience:
-                - !Ref TenantCloudUserPoolClient
+              audience: [!Ref TenantCloudUserPoolClient]
             IdentitySource: '$request.header.Authorization'
 
   # ---------------------------------------------------------------------------
-  # 5. AWS Lambda Functions (Least-Privilege IAM)
+  # 5. AWS Lambda Functions (Complete REST Coverage + Least-Privilege IAM)
   # ---------------------------------------------------------------------------
   HealthFunction:
     Type: AWS::Serverless::Function
@@ -187,107 +168,317 @@ Resources:
       Events:
         HealthGet:
           Type: HttpApi
-          Properties:
-            ApiId: !Ref TenantCloudHttpApi
-            Path: /v1/health
-            Method: GET
-            Auth:
-              Authorizer: NONE
+          Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/health, Method: GET, Auth: { Authorizer: NONE } }
 
-  OrganizationsFunction:
+  AuthLoginFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/auth.loginHandler
+      Events:
+        Login: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/login, Method: POST, Auth: { Authorizer: NONE } } }
+
+  AuthRegisterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/auth.registerHandler
+      Events:
+        Register: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/register, Method: POST, Auth: { Authorizer: NONE } } }
+
+  AuthLogoutFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/auth.logoutHandler
+      Events:
+        Logout: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/logout, Method: POST, Auth: { Authorizer: NONE } } }
+
+  AuthForgotPasswordFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/auth.forgotPasswordHandler
+      Events:
+        ForgotPassword: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/forgot-password, Method: POST, Auth: { Authorizer: NONE } } }
+
+  AuthResetPasswordFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/auth.resetPasswordHandler
+      Events:
+        ResetPassword: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/reset-password, Method: POST, Auth: { Authorizer: NONE } } }
+
+  AuthMeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/auth.meHandler
+      Events:
+        Me: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/me, Method: GET } }
+
+  OrganizationsListFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: functions/organizations.listOrganizationsHandler
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref TenantCloudTable
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
       Events:
-        ListOrgs:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref TenantCloudHttpApi
-            Path: /v1/organizations
-            Method: GET
+        ListOrgs: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/organizations, Method: GET } }
 
-  EmployeesFunction:
+  OrganizationsGetFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/organizations.getOrganizationHandler
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        GetOrg: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/organizations/{tenantId}", Method: GET } }
+
+  OrganizationsWriteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/organizations.createOrganizationHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        CreateOrg: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/organizations, Method: POST } }
+
+  OrganizationsUpdateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/organizations.updateOrganizationHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        UpdateOrg: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/organizations/{tenantId}", Method: PATCH } }
+
+  OrganizationsStatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/organizations.updateOrganizationStatusHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        UpdateOrgStatus: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/organizations/{tenantId}/status", Method: PATCH } }
+
+  OrganizationsDeleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/organizations.deleteOrganizationHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        DeleteOrg: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/organizations/{tenantId}", Method: DELETE } }
+
+  EmployeesListFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: functions/employees.listEmployeesHandler
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref TenantCloudTable
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
       Events:
-        ListEmployees:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref TenantCloudHttpApi
-            Path: /v1/employees
-            Method: GET
+        ListEmps: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/employees, Method: GET } }
 
-  FilesFunction:
+  EmployeesCreateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/employees.createEmployeeHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        CreateEmp: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/employees, Method: POST } }
+
+  OnboardingOrganizationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/onboarding.registerOrganizationWithAdminHandler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable }
+        - Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminUpdateUserAttributes
+              Resource: !GetAtt TenantCloudUserPool.Arn
+      Events:
+        OnboardOrg: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/onboarding/organization, Method: POST, Auth: { Authorizer: NONE } } }
+
+  EmployeesInviteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/onboarding.inviteEmployeeHandler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable }
+        - Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminUpdateUserAttributes
+              Resource: !GetAtt TenantCloudUserPool.Arn
+      Events:
+        InviteEmp: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/employees/invite, Method: POST } }
+
+  EmployeesUpdateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/employees.updateEmployeeHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        UpdateEmp: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/employees/{employeeId}", Method: PATCH } }
+
+  EmployeesDeleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/employees.deleteEmployeeHandler
+      Policies: [{ DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        DeleteEmp: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/employees/{employeeId}", Method: DELETE } }
+
+  FilesListFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: functions/files.listFilesHandler
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref TenantCloudTable
-        - S3CrudPolicy:
-            BucketName: !Ref TenantCloudFilesBucket
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
       Events:
-        ListFiles:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref TenantCloudHttpApi
-            Path: /v1/files
-            Method: GET
+        ListFiles: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/files, Method: GET } }
 
-  AnalyticsFunction:
+  FilesUploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/files.requestUploadUrlHandler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable }
+        - S3WritePolicy: { BucketName: !Ref TenantCloudFilesBucket }
+      Events:
+        UploadUrl: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/files/upload-url, Method: POST } }
+
+  FilesDownloadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/files.getDownloadUrlHandler
+      Policies:
+        - DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable }
+        - S3ReadPolicy: { BucketName: !Ref TenantCloudFilesBucket }
+      Events:
+        DownloadUrl: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/files/{fileId}/download-url", Method: GET } }
+
+  FilesDeleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/files.deleteFileHandler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref TenantCloudTable }
+        - S3CrudPolicy: { BucketName: !Ref TenantCloudFilesBucket }
+      Events:
+        DeleteFile: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: "/v1/files/{fileId}", Method: DELETE } }
+
+  AnalyticsPlatformFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: functions/analytics.platformAnalyticsHandler
-      Policies:
-        - DynamoDBReadPolicy:
-            TableName: !Ref TenantCloudTable
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
       Events:
-        PlatformAnalytics:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref TenantCloudHttpApi
-            Path: /v1/analytics/platform
-            Method: GET
+        PlatformAnalytics: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/analytics/platform, Method: GET } }
+
+  AnalyticsOrgFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/analytics.organizationAnalyticsHandler
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        OrgAnalytics: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/analytics/organization, Method: GET } }
+
+  ActivityLogsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/analytics.activityLogsHandler
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
+      Events:
+        ActivityLogs: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/activity, Method: GET } }
 
   # ---------------------------------------------------------------------------
-  # 6. CloudWatch Log Retention (7 Days - Keeps logs within 5 GB Always Free)
+  # 6. CloudWatch Monitoring (7-Day Retention + Free-Tier Error Alarm)
   # ---------------------------------------------------------------------------
   HealthLogGroup:
     Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/${HealthFunction}
-      RetentionInDays: 7
-
-  OrganizationsLogGroup:
+    Properties: { LogGroupName: !Sub '/aws/lambda/${HealthFunction}', RetentionInDays: 7 }
+  AuthLoginLogGroup:
     Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/${OrganizationsFunction}
-      RetentionInDays: 7
-
-  EmployeesLogGroup:
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AuthLoginFunction}', RetentionInDays: 7 }
+  AuthRegisterLogGroup:
     Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/${EmployeesFunction}
-      RetentionInDays: 7
-
-  FilesLogGroup:
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AuthRegisterFunction}', RetentionInDays: 7 }
+  AuthLogoutLogGroup:
     Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/${FilesFunction}
-      RetentionInDays: 7
-
-  AnalyticsLogGroup:
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AuthLogoutFunction}', RetentionInDays: 7 }
+  AuthForgotPasswordLogGroup:
     Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AuthForgotPasswordFunction}', RetentionInDays: 7 }
+  AuthResetPasswordLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AuthResetPasswordFunction}', RetentionInDays: 7 }
+  AuthMeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AuthMeFunction}', RetentionInDays: 7 }
+  OrganizationsListLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OrganizationsListFunction}', RetentionInDays: 7 }
+  OrganizationsGetLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OrganizationsGetFunction}', RetentionInDays: 7 }
+  OrganizationsWriteLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OrganizationsWriteFunction}', RetentionInDays: 7 }
+  OrganizationsUpdateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OrganizationsUpdateFunction}', RetentionInDays: 7 }
+  OrganizationsStatusLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OrganizationsStatusFunction}', RetentionInDays: 7 }
+  OrganizationsDeleteLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OrganizationsDeleteFunction}', RetentionInDays: 7 }
+  EmployeesListLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${EmployeesListFunction}', RetentionInDays: 7 }
+  EmployeesCreateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${EmployeesCreateFunction}', RetentionInDays: 7 }
+  OnboardingOrganizationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${OnboardingOrganizationFunction}', RetentionInDays: 7 }
+  EmployeesInviteLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${EmployeesInviteFunction}', RetentionInDays: 7 }
+  EmployeesUpdateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${EmployeesUpdateFunction}', RetentionInDays: 7 }
+  EmployeesDeleteLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${EmployeesDeleteFunction}', RetentionInDays: 7 }
+  FilesListLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${FilesListFunction}', RetentionInDays: 7 }
+  FilesUploadUrlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${FilesUploadUrlFunction}', RetentionInDays: 7 }
+  FilesDownloadUrlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${FilesDownloadUrlFunction}', RetentionInDays: 7 }
+  FilesDeleteLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${FilesDeleteFunction}', RetentionInDays: 7 }
+  AnalyticsPlatformLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AnalyticsPlatformFunction}', RetentionInDays: 7 }
+  AnalyticsOrgLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AnalyticsOrgFunction}', RetentionInDays: 7 }
+  ActivityLogsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${ActivityLogsFunction}', RetentionInDays: 7 }
+
+  TenantCloudLambdaErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
     Properties:
-      LogGroupName: !Sub /aws/lambda/${AnalyticsFunction}
-      RetentionInDays: 7
+      AlarmName: !Sub tenantcloud-lambda-errors-${EnvironmentName}
+      AlarmDescription: Alerts when Lambda errors exceed 5 in 5 minutes
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
 
 Outputs:
   ApiEndpoint:

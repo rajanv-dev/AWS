@@ -1,4 +1,4 @@
-import { authenticateEvent, jsonResponse, requireRole } from '../middleware/authMiddleware.js';
+import { authenticateEventAsync, jsonResponse, requireRole } from '../middleware/authMiddleware.js';
 import {
   createOrganization,
   deleteOrganization,
@@ -20,9 +20,10 @@ function parseBody(event) {
 
 function handleError(err) {
   if (err.name === 'ZodError') {
+    const issues = err.issues || err.errors || [];
     return jsonResponse(400, {
       error: 'Validation Error',
-      details: err.errors.map((e) => e.message)
+      details: issues.map((e) => e.message)
     });
   }
   const status = err.statusCode || 500;
@@ -33,7 +34,7 @@ function handleError(err) {
 
 export const listOrganizationsHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const query = event.queryStringParameters || {};
     const organizations = await listOrganizations({
@@ -48,7 +49,7 @@ export const listOrganizationsHandler = async (event) => {
 
 export const getOrganizationHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const tenantId = event.pathParameters?.tenantId;
     const organization = await getOrganization(tenantId);
@@ -60,7 +61,7 @@ export const getOrganizationHandler = async (event) => {
 
 export const createOrganizationHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const input = createOrganizationSchema.parse(parseBody(event));
     const organization = await createOrganization(input, auth);
@@ -72,7 +73,7 @@ export const createOrganizationHandler = async (event) => {
 
 export const updateOrganizationHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const tenantId = event.pathParameters?.tenantId;
     const input = updateOrganizationSchema.parse(parseBody(event));
@@ -85,7 +86,7 @@ export const updateOrganizationHandler = async (event) => {
 
 export const updateOrganizationStatusHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const tenantId = event.pathParameters?.tenantId;
     const { status } = updateOrganizationStatusSchema.parse(parseBody(event));
@@ -98,7 +99,7 @@ export const updateOrganizationStatusHandler = async (event) => {
 
 export const deleteOrganizationHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const tenantId = event.pathParameters?.tenantId;
     const result = await deleteOrganization(tenantId, auth);

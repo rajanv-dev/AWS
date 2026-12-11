@@ -1,4 +1,4 @@
-import { authenticateEvent, jsonResponse, requireRole } from '../middleware/authMiddleware.js';
+import { authenticateEventAsync, jsonResponse, requireRole } from '../middleware/authMiddleware.js';
 import { assertTenantIsolation } from '../middleware/tenantGuard.js';
 import {
   getActivityLogs,
@@ -19,7 +19,7 @@ function handleError(err, route) {
 
 export const platformAnalyticsHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN']);
     const data = await getPlatformAnalytics();
     return jsonResponse(200, data);
@@ -30,7 +30,7 @@ export const platformAnalyticsHandler = async (event) => {
 
 export const organizationAnalyticsHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['ORG_ADMIN', 'EMPLOYEE']);
     const tenantId = await assertTenantIsolation(event, auth);
     const data = await getOrganizationAnalytics(tenantId);
@@ -42,7 +42,7 @@ export const organizationAnalyticsHandler = async (event) => {
 
 export const activityLogsHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['SUPER_ADMIN', 'ORG_ADMIN', 'EMPLOYEE']);
     await assertTenantIsolation(event, auth);
     const query = event.queryStringParameters || {};

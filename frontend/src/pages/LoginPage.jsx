@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Cloud, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { IS_AWS_MODE } from '../services/apiClient';
 
 const DEMO_ACCOUNTS = [
   { label: 'Super Admin', email: 'rajiv.owner@tenantcloud.io' },
@@ -110,23 +111,25 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-5 border-t border-slate-100 pt-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              Quick-Fill Local Demo Accounts (Password: Tenant@123)
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => fillDemo(acc.email)}
-                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
-                >
-                  {acc.label}
-                </button>
-              ))}
+          {!IS_AWS_MODE && (
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                Quick-Fill Local Demo Accounts (Password: Tenant@123)
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {DEMO_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => fillDemo(acc.email)}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                  >
+                    {acc.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <p className="text-center text-xs text-slate-500">

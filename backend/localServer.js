@@ -6,6 +6,7 @@ import { handler as healthHandler } from './functions/health.js';
 import {
   forgotPasswordHandler,
   loginHandler,
+  logoutHandler,
   meHandler,
   registerHandler,
   resetPasswordHandler
@@ -35,14 +36,57 @@ import {
   organizationAnalyticsHandler,
   platformAnalyticsHandler
 } from './functions/analytics.js';
+import {
+  inviteEmployeeHandler,
+  registerOrganizationWithAdminHandler
+} from './functions/onboarding.js';
 
 dotenv.config({ path: '../.env' });
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-app.use(cors());
-app.use(express.json());
+const ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:5174,http://localhost:5175')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('CORS origin not allowed'));
+    },
+    credentials: true
+  })
+);
+app.use(express.json({ limit: '100kb' }));
+
+const authHits = new Map();
+function authRateLimiter(req, res, next) {
+  const ip = req.ip || 'local';
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxRequests = 30;
+  const recent = (authHits.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxRequests) {
+    return res.status(429).json({ error: 'Too many authentication attempts. Try again shortly.' });
+  }
+  recent.push(now);
+  authHits.set(ip, recent);
+  return next();
+}
 
 /**
  * Converts an Express request to an AWS API Gateway v2 Lambda event
@@ -70,6 +114,9 @@ function lambdaRoute(handler) {
           res.setHeader(key, value);
         });
       }
+      if (Array.isArray(lambdaResult.cookies) && lambdaResult.cookies.length > 0) {
+        res.setHeader('Set-Cookie', lambdaResult.cookies);
+      }
       const body = typeof lambdaResult.body === 'string'
         ? JSON.parse(lambdaResult.body)
         : lambdaResult.body;
@@ -81,8 +128,12 @@ function lambdaRoute(handler) {
 }
 
 app.get('/api/v1/health', lambdaRoute(healthHandler));
+app.use('/api/v1/auth', authRateLimiter);
+app.use('/api/v1/onboarding', authRateLimiter);
+app.post('/api/v1/onboarding/organization', lambdaRoute(registerOrganizationWithAdminHandler));
 app.post('/api/v1/auth/login', lambdaRoute(loginHandler));
 app.post('/api/v1/auth/register', lambdaRoute(registerHandler));
+app.post('/api/v1/auth/logout', lambdaRoute(logoutHandler));
 app.post('/api/v1/auth/forgot-password', lambdaRoute(forgotPasswordHandler));
 app.post('/api/v1/auth/reset-password', lambdaRoute(resetPasswordHandler));
 app.get('/api/v1/auth/me', lambdaRoute(meHandler));
@@ -96,6 +147,7 @@ app.delete('/api/v1/organizations/:tenantId', lambdaRoute(deleteOrganizationHand
 
 app.get('/api/v1/employees', lambdaRoute(listEmployeesHandler));
 app.post('/api/v1/employees', lambdaRoute(createEmployeeHandler));
+app.post('/api/v1/employees/invite', lambdaRoute(inviteEmployeeHandler));
 app.patch('/api/v1/employees/:employeeId', lambdaRoute(updateEmployeeHandler));
 app.delete('/api/v1/employees/:employeeId', lambdaRoute(deleteEmployeeHandler));
 

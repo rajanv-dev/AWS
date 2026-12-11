@@ -1,4 +1,4 @@
-import { authenticateEvent, jsonResponse, requireRole } from '../middleware/authMiddleware.js';
+import { authenticateEventAsync, jsonResponse, requireRole } from '../middleware/authMiddleware.js';
 import { assertTenantIsolation } from '../middleware/tenantGuard.js';
 import {
   createEmployee,
@@ -15,9 +15,10 @@ function parseBody(event) {
 
 function handleError(err) {
   if (err.name === 'ZodError') {
+    const issues = err.issues || err.errors || [];
     return jsonResponse(400, {
       error: 'Validation Error',
-      details: err.errors.map((e) => e.message)
+      details: issues.map((e) => e.message)
     });
   }
   const status = err.statusCode || 500;
@@ -28,7 +29,7 @@ function handleError(err) {
 
 export const listEmployeesHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['ORG_ADMIN', 'EMPLOYEE']);
     const tenantId = await assertTenantIsolation(event, auth);
     const query = event.queryStringParameters || {};
@@ -44,7 +45,7 @@ export const listEmployeesHandler = async (event) => {
 
 export const createEmployeeHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['ORG_ADMIN']);
     const tenantId = await assertTenantIsolation(event, auth);
     const input = createEmployeeSchema.parse(parseBody(event));
@@ -57,7 +58,7 @@ export const createEmployeeHandler = async (event) => {
 
 export const updateEmployeeHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['ORG_ADMIN', 'EMPLOYEE']);
     const tenantId = await assertTenantIsolation(event, auth);
     const employeeId = event.pathParameters?.employeeId;
@@ -71,7 +72,7 @@ export const updateEmployeeHandler = async (event) => {
 
 export const deleteEmployeeHandler = async (event) => {
   try {
-    const auth = authenticateEvent(event);
+    const auth = await authenticateEventAsync(event);
     requireRole(auth, ['ORG_ADMIN']);
     const tenantId = await assertTenantIsolation(event, auth);
     const employeeId = event.pathParameters?.employeeId;

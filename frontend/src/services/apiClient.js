@@ -1,23 +1,50 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api/v1';
+import { clearCognitoSession, getValidCognitoIdToken } from './cognitoAuth';
 
-export const TOKEN_STORAGE_KEY = 'tenantcloud_token';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api/v1';
+export const IS_AWS_MODE = import.meta.env.VITE_APP_MODE === 'aws';
+
+function getCookie(name) {
+  const match = document.cookie.split('; ').find((row) => row.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.split('=')[1]) : null;
+}
 
 export async function apiRequest(path, options = {}) {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
+    throw new Error('Invalid API path');
+  }
+
   const headers = {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {})
   };
 
+  if (IS_AWS_MODE) {
+    const idToken = getValidCognitoIdToken();
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+  } else {
+    const method = (options.method || 'GET').toUpperCase();
+    const csrfToken = !['GET', 'HEAD', 'OPTIONS'].includes(method)
+      ? getCookie('tenantcloud_csrf')
+      : null;
+    if (csrfToken) {
+      headers['X-CSRF-Token'] = csrfToken;
+    }
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
+    ...(!IS_AWS_MODE ? { credentials: 'include' } : {}),
     headers
   });
 
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
+    if (response.status === 401 && IS_AWS_MODE) {
+      clearCognitoSession();
+    }
     const message =
       (Array.isArray(data.details) && data.details[0]) ||
       data.error ||
