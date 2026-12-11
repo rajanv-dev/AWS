@@ -1,0 +1,27 @@
+{
+  "Budget": {
+    "BudgetName": "TenantCloud-Zero-Spend-Alert",
+    "BudgetLimit": {
+      "Amount": "0.01",
+      "Unit": "USD"
+    },
+    "TimeUnit": "MONTHLY",
+    "BudgetType": "COST"
+  },
+  "NotificationsWithSubscribers": [
+    {
+      "Notification": {
+        "NotificationType": "ACTUAL",
+        "ComparisonOperator": "GREATER_THAN",
+        "Threshold": 100,
+        "ThresholdType": "PERCENTAGE"
+      },
+      "Subscribers": [
+        {
+          "SubscriptionType": "EMAIL",
+          "Address": "your-email@example.com"
+        }
+      ]
+    }
+  ]
+}

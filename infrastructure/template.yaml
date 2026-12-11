@@ -1,0 +1,307 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  TenantCloud - Serverless Multi-Tenant SaaS Platform (ap-south-1 Mumbai)
+  Configured strictly for AWS Free Tier / Always Free limits (Rs. 0 target).
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Allowed CORS origin (Amplify URL in production)
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    CodeUri: ../backend/
+    MemorySize: 256
+    Timeout: 10
+    Environment:
+      Variables:
+        NODE_ENV: production
+        APP_MODE: aws
+        USE_DYNAMODB: 'true'
+        USE_S3: 'true'
+        DYNAMODB_TABLE_NAME: !Ref TenantCloudTable
+        S3_BUCKET_NAME: !Ref TenantCloudFilesBucket
+        COGNITO_USER_POOL_ID: !Ref TenantCloudUserPool
+        COGNITO_CLIENT_ID: !Ref TenantCloudUserPoolClient
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # 1. Amazon Cognito (10,000 MAUs Free Tier - Advanced Security Disabled)
+  # ---------------------------------------------------------------------------
+  TenantCloudUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub tenantcloud-users-${EnvironmentName}
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: tenantId
+          AttributeDataType: String
+          Mutable: true
+          Required: false
+        - Name: role
+          AttributeDataType: String
+          Mutable: true
+          Required: false
+
+  TenantCloudUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub tenantcloud-spa-${EnvironmentName}
+      UserPoolId: !Ref TenantCloudUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ---------------------------------------------------------------------------
+  # 2. Amazon DynamoDB Single-Table (15 RCU / 15 WCU total <= 25 Always Free)
+  # ---------------------------------------------------------------------------
+  TenantCloudTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub TenantCloudTable-${EnvironmentName}
+      BillingMode: PROVISIONED
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 5
+            WriteCapacityUnits: 5
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+          ProvisionedThroughput:
+            ReadCapacityUnits: 5
+            WriteCapacityUnits: 5
+
+  # ---------------------------------------------------------------------------
+  # 3. Amazon S3 Private Bucket (Block Public Access + SSE-S3)
+  # ---------------------------------------------------------------------------
+  TenantCloudFilesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub tenantcloud-files-${EnvironmentName}-${AWS::AccountId}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT]
+            AllowedOrigins:
+              - !Ref FrontendOrigin
+            MaxAge: 300
+
+  # ---------------------------------------------------------------------------
+  # 4. Amazon API Gateway HTTP API v2 with Cognito JWT Authorizer
+  # ---------------------------------------------------------------------------
+  TenantCloudHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: api
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - X-Tenant-Id
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - DELETE
+          - OPTIONS
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${TenantCloudUserPool}
+              audience:
+                - !Ref TenantCloudUserPoolClient
+            IdentitySource: '$request.header.Authorization'
+
+  # ---------------------------------------------------------------------------
+  # 5. AWS Lambda Functions (Least-Privilege IAM)
+  # ---------------------------------------------------------------------------
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/health.handler
+      Events:
+        HealthGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TenantCloudHttpApi
+            Path: /v1/health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+
+  OrganizationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/organizations.listOrganizationsHandler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TenantCloudTable
+      Events:
+        ListOrgs:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TenantCloudHttpApi
+            Path: /v1/organizations
+            Method: GET
+
+  EmployeesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/employees.listEmployeesHandler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TenantCloudTable
+      Events:
+        ListEmployees:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TenantCloudHttpApi
+            Path: /v1/employees
+            Method: GET
+
+  FilesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/files.listFilesHandler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TenantCloudTable
+        - S3CrudPolicy:
+            BucketName: !Ref TenantCloudFilesBucket
+      Events:
+        ListFiles:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TenantCloudHttpApi
+            Path: /v1/files
+            Method: GET
+
+  AnalyticsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: functions/analytics.platformAnalyticsHandler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref TenantCloudTable
+      Events:
+        PlatformAnalytics:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TenantCloudHttpApi
+            Path: /v1/analytics/platform
+            Method: GET
+
+  # ---------------------------------------------------------------------------
+  # 6. CloudWatch Log Retention (7 Days - Keeps logs within 5 GB Always Free)
+  # ---------------------------------------------------------------------------
+  HealthLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${HealthFunction}
+      RetentionInDays: 7
+
+  OrganizationsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${OrganizationsFunction}
+      RetentionInDays: 7
+
+  EmployeesLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${EmployeesFunction}
+      RetentionInDays: 7
+
+  FilesLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${FilesFunction}
+      RetentionInDays: 7
+
+  AnalyticsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AnalyticsFunction}
+      RetentionInDays: 7
+
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API v2 base URL
+    Value: !Sub https://${TenantCloudHttpApi}.execute-api.${AWS::Region}.amazonaws.com/api
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref TenantCloudUserPool
+  CognitoClientId:
+    Description: Cognito SPA Client ID
+    Value: !Ref TenantCloudUserPoolClient
+  DynamoDBTableName:
+    Description: DynamoDB Single Table Name
+    Value: !Ref TenantCloudTable
+  S3BucketName:
+    Description: Private S3 Bucket for Tenant Files
+    Value: !Ref TenantCloudFilesBucket
