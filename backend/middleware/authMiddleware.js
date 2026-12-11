@@ -76,12 +76,14 @@ function enforceCsrfForCookieAuth(event, source, cookies) {
   }
 }
 
+const VALID_ROLES = new Set(['SUPER_ADMIN', 'ORG_ADMIN', 'EMPLOYEE']);
+
 function buildAuthContext(claims) {
   const tenantId = claims['custom:tenantId'];
   const role = claims['custom:role'];
 
-  if (!tenantId || !role) {
-    const err = new Error('Token is missing required tenant or role claims');
+  if (!tenantId || !role || !VALID_ROLES.has(role)) {
+    const err = new Error('Token is missing valid tenant or role claims');
     err.statusCode = 403;
     throw err;
   }
@@ -128,8 +130,8 @@ async function buildAuthContextAsync(claims, orgLookup = getOrganizationById) {
   const tenantId = claims['custom:tenantId'];
   const role = claims['custom:role'];
 
-  if (!tenantId || !role) {
-    const err = new Error('Token is missing required tenant or role claims');
+  if (!tenantId || !role || !VALID_ROLES.has(role)) {
+    const err = new Error('Token is missing valid tenant or role claims');
     err.statusCode = 403;
     throw err;
   }

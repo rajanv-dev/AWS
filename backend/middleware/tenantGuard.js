@@ -39,9 +39,11 @@ export async function assertTenantIsolation(event, auth) {
   const queryTenant = event.queryStringParameters?.tenantId;
   const bodyTenant = parseBodySafe(event.body)?.tenantId;
 
-  const suppliedTenant = headerTenant || queryTenant || bodyTenant;
+  const mismatchedTenant = [headerTenant, queryTenant, bodyTenant]
+    .filter((v) => v !== undefined && v !== null && v !== '')
+    .find((v) => v !== auth.tenantId);
 
-  if (suppliedTenant && suppliedTenant !== auth.tenantId) {
+  if (mismatchedTenant) {
     await saveActivityLogToDb({
       recordId: `log_${uuidv4().slice(0, 8)}`,
       tenantId: auth.tenantId,
@@ -49,7 +51,7 @@ export async function assertTenantIsolation(event, auth) {
       actor: auth.email,
       role: auth.role,
       action: 'CROSS_TENANT_BLOCKED',
-      resource: `Attempted spoofed access to ${suppliedTenant}`,
+      resource: `Attempted spoofed access to ${mismatchedTenant}`,
       severity: 'ERROR',
       timestamp: new Date().toISOString()
     });
