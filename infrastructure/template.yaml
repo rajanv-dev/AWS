@@ -77,16 +77,15 @@ Resources:
         - ALLOW_REFRESH_TOKEN_AUTH
 
   # ---------------------------------------------------------------------------
-  # 2. Amazon DynamoDB Single-Table (15 RCU / 15 WCU total <= 25 Always Free)
+  # 2. Amazon DynamoDB Single-Table (PAY_PER_REQUEST: $0 when idle)
   # ---------------------------------------------------------------------------
   TenantCloudTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: !Sub TenantCloudTable-${EnvironmentName}
-      BillingMode: PROVISIONED
-      ProvisionedThroughput:
-        ReadCapacityUnits: 5
-        WriteCapacityUnits: 5
+      BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - { AttributeName: PK, AttributeType: S }
         - { AttributeName: SK, AttributeType: S }
@@ -103,36 +102,63 @@ Resources:
             - { AttributeName: GSI1PK, KeyType: HASH }
             - { AttributeName: GSI1SK, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
-          ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
         - IndexName: GSI2
           KeySchema:
             - { AttributeName: GSI2PK, KeyType: HASH }
             - { AttributeName: GSI2SK, KeyType: RANGE }
           Projection: { ProjectionType: ALL }
-          ProvisionedThroughput: { ReadCapacityUnits: 5, WriteCapacityUnits: 5 }
 
   # ---------------------------------------------------------------------------
-  # 3. Amazon S3 Private Bucket (Block Public Access + SSE-S3 AES256)
+  # 3. Amazon S3 Private Bucket (Block Public Access + SSE-S3 + HTTPS-Only)
   # ---------------------------------------------------------------------------
   TenantCloudFilesBucket:
     Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Sub tenantcloud-files-${EnvironmentName}-${AWS::AccountId}
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
       CorsConfiguration:
         CorsRules:
           - AllowedHeaders: ['*']
             AllowedMethods: [GET, PUT]
             AllowedOrigins: [!Ref FrontendOrigin]
             MaxAge: 300
+
+  TenantCloudFilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref TenantCloudFilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt TenantCloudFilesBucket.Arn
+              - !Sub '${TenantCloudFilesBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': false
 
   # ---------------------------------------------------------------------------
   # 4. Amazon API Gateway HTTP API v2 with Cognito JWT Authorizer
@@ -209,6 +235,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: functions/auth.meHandler
+      Policies: [{ DynamoDBReadPolicy: { TableName: !Ref TenantCloudTable } }]
       Events:
         Me: { Type: HttpApi, Properties: { ApiId: !Ref TenantCloudHttpApi, Path: /v1/auth/me, Method: GET } }
 
