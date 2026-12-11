@@ -6,7 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { IS_AWS_MODE } from '../services/apiClient';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Super Admin', email: 'rajiv.owner@tenantcloud.io' },
+  { label: 'Super Admin (Rajan)', email: 'rajiv.owner@tenantcloud.io' },
   { label: 'College Admin', email: 'ananya.d@sxit.edu.in' },
   { label: 'College Employee', email: 'vikram.k@sxit.edu.in' },
   { label: 'Hospital Admin', email: 'kavita.m@apollocare.org' },

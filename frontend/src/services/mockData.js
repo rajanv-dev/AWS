@@ -255,7 +255,7 @@ export const ORG_ACTIVITY_SERIES = [
 export const ROLE_PRESETS = {
   SUPER_ADMIN: {
     userId: 'usr_super_01',
-    name: 'Rajiv Sharma',
+    name: 'Rajan',
     email: 'rajiv.owner@tenantcloud.io',
     role: 'SUPER_ADMIN',
     tenantId: 'platform',

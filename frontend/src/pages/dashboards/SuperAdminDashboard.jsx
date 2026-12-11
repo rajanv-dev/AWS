@@ -10,12 +10,14 @@ import {
   YAxis
 } from 'recharts';
 import { fetchActivityLogs, fetchPlatformAnalytics } from '../../services/analyticsService';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import StatCard from '../../components/StatCard';
 import Badge from '../../components/Badge';
 import LoadingState from '../../components/LoadingState';
 
 export default function SuperAdminDashboard() {
+  const { user } = useAuth();
   const { addToast } = useToast();
   const [analytics, setAnalytics] = useState(null);
   const [logs, setLogs] = useState([]);
@@ -40,9 +42,11 @@ export default function SuperAdminDashboard() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">Platform Overview</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          Welcome, {user?.name || 'Rajan'}
+        </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Multi-tenant health, organization registrations, and platform-wide activity across ap-south-1.
+          Platform overview — multi-tenant health, organization registrations, and activity across ap-south-1.
         </p>
       </div>
 
