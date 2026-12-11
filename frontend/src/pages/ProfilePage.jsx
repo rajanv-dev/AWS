@@ -11,17 +11,22 @@ export default function ProfilePage() {
   const [name, setName] = useState(user.name);
   const [department, setDepartment] = useState(user.department);
   const [designation, setDesignation] = useState(user.designation);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     setName(user.name);
     setDepartment(user.department);
     setDesignation(user.designation);
+    setError('');
   }, [user]);
 
   const handleSave = (e) => {
     e.preventDefault();
+    setError('');
     if (!name.trim()) {
-      addToast('Name cannot be empty.', 'error', 'Validation Error');
+      const msg = 'Name cannot be empty.';
+      setError(msg);
+      addToast(msg, 'error', 'Validation Error');
       return;
     }
     updateProfile({ name, department, designation });
@@ -43,19 +48,36 @@ export default function ProfilePage() {
           className="rounded-xl border border-slate-200/80 bg-white p-6 shadow-xs lg:col-span-2 space-y-4"
         >
           <h2 className="text-sm font-semibold text-slate-900">Personal Information</h2>
+          {error && (
+            <div
+              id="profile-error"
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            >
+              {error}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-700">Full Name</label>
+              <label htmlFor="profile-name" className="block text-xs font-medium text-slate-700">
+                Full Name
+              </label>
               <input
+                id="profile-name"
                 type="text"
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'profile-error' : undefined}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">Email Address</label>
+              <label htmlFor="profile-email" className="block text-xs font-medium text-slate-700">
+                Email Address
+              </label>
               <input
+                id="profile-email"
                 type="email"
                 value={user.email}
                 disabled
@@ -63,28 +85,34 @@ export default function ProfilePage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">Department</label>
+              <label htmlFor="profile-department" className="block text-xs font-medium text-slate-700">
+                Department
+              </label>
               <input
+                id="profile-department"
                 type="text"
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">Designation</label>
+              <label htmlFor="profile-designation" className="block text-xs font-medium text-slate-700">
+                Designation
+              </label>
               <input
+                id="profile-designation"
                 type="text"
                 value={designation}
                 onChange={(e) => setDesignation(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
           <div className="pt-2">
             <button
               type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-indigo-700"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
             >
               Save Changes
             </button>

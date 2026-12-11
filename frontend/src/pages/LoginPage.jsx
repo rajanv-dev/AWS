@@ -55,23 +55,29 @@ export default function LoginPage() {
             Sign in to TenantCloud
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Multi-Tenant AWS Serverless SaaS Platform (`ap-south-1`)
+            Multi-Tenant AWS Serverless SaaS Platform
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
           {error && (
-            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+            <div
+              role="alert"
+              className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+            >
               {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700">Work Email</label>
+              <label htmlFor="login-email" className="block text-xs font-medium text-slate-700">
+                Work Email
+              </label>
               <div className="relative mt-1">
                 <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="login-email"
                   type="email"
                   required
                   value={email}
@@ -84,7 +90,9 @@ export default function LoginPage() {
 
             <div>
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-medium text-slate-700">Password</label>
+                <label htmlFor="login-password" className="block text-xs font-medium text-slate-700">
+                  Password
+                </label>
                 <Link to="/forgot-password" className="text-xs font-medium text-indigo-600 hover:text-indigo-700">
                   Forgot password?
                 </Link>
@@ -92,6 +100,7 @@ export default function LoginPage() {
               <div className="relative mt-1">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
+                  id="login-password"
                   type="password"
                   required
                   value={password}

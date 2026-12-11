@@ -36,6 +36,7 @@ export default function EmployeesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingEmp, setEditingEmp] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
 
   const isOrgAdmin = user.role === 'ORG_ADMIN';
 
@@ -63,6 +64,7 @@ export default function EmployeesPage() {
   const openCreateModal = () => {
     setEditingEmp(null);
     setForm(EMPTY_FORM);
+    setFormError('');
     setModalOpen(true);
   };
 
@@ -75,11 +77,19 @@ export default function EmployeesPage() {
       designation: emp.designation,
       role: emp.role
     });
+    setFormError('');
     setModalOpen(true);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFormError('');
+    if (!form.name.trim() || !form.email.trim()) {
+      const msg = 'Employee name and email are required.';
+      setFormError(msg);
+      addToast(msg, 'error', 'Validation Error');
+      return;
+    }
     setSubmitting(true);
     try {
       if (editingEmp) {
@@ -92,6 +102,7 @@ export default function EmployeesPage() {
       setModalOpen(false);
       await loadEmployees();
     } catch (err) {
+      setFormError(err.message);
       addToast(err.message, 'error', 'Save Failed');
     } finally {
       setSubmitting(false);
@@ -143,18 +154,20 @@ export default function EmployeesPage() {
                 <button
                   type="button"
                   onClick={() => openEditModal(emp)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-600"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   title="Edit employee"
+                  aria-label={`Edit ${emp.name}`}
                 >
-                  <Edit2 className="h-4 w-4" />
+                  <Edit2 className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDelete(emp)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   title="Delete employee"
+                  aria-label={`Delete ${emp.name}`}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
             )
@@ -202,12 +215,13 @@ export default function EmployeesPage() {
           emptyDescription="No records match your current search or department filter."
           filterSlot={
             <select
+              aria-label="Filter employees by department"
               value={deptFilter}
               onChange={(e) => {
                 setDeptFilter(e.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
               <option value="ALL">All Departments</option>
               {departments.map((d) => (
@@ -227,60 +241,83 @@ export default function EmployeesPage() {
         subtitle={`Scoped to tenant: ${user.tenantId}`}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700"
+            >
+              {formError}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-700">Full Name</label>
+              <label htmlFor="emp-name" className="block text-xs font-medium text-slate-700">
+                Full Name
+              </label>
               <input
+                id="emp-name"
                 type="text"
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder="e.g., Dr. Neha Patil"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">Email</label>
+              <label htmlFor="emp-email" className="block text-xs font-medium text-slate-700">
+                Email
+              </label>
               <input
+                id="emp-email"
                 type="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 placeholder="neha.p@sxit.edu.in"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-700">Department</label>
+              <label htmlFor="emp-department" className="block text-xs font-medium text-slate-700">
+                Department
+              </label>
               <input
+                id="emp-department"
                 type="text"
                 required
                 value={form.department}
                 onChange={(e) => setForm({ ...form, department: e.target.value })}
                 placeholder="e.g., Computer Science"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">Designation</label>
+              <label htmlFor="emp-designation" className="block text-xs font-medium text-slate-700">
+                Designation
+              </label>
               <input
+                id="emp-designation"
                 type="text"
                 required
                 value={form.designation}
                 onChange={(e) => setForm({ ...form, designation: e.target.value })}
                 placeholder="e.g., Assistant Professor"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700">Assigned Role</label>
+            <label htmlFor="emp-role" className="block text-xs font-medium text-slate-700">
+              Assigned Role
+            </label>
             <select
+              id="emp-role"
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
               <option value="EMPLOYEE">EMPLOYEE</option>
               <option value="ORG_ADMIN">ORG_ADMIN</option>
