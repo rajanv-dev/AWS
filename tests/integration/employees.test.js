@@ -62,6 +62,21 @@ describe('Phase 5: Employee Management & Tenant Isolation', () => {
     assert.equal(delRes.statusCode, 200);
   });
 
+  it('rejects duplicate employee email within the same organization with 409', async () => {
+    const token = await getToken('ananya.d@sxit.edu.in');
+    const dupRes = await createEmployeeHandler({
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        name: 'Duplicate Faculty',
+        email: 'vikram.k@sxit.edu.in',
+        department: 'Electronics',
+        designation: 'Professor',
+        role: 'EMPLOYEE'
+      })
+    });
+    assert.equal(dupRes.statusCode, 409);
+  });
+
   it('prevents EMPLOYEE from creating, deleting, or editing other employees', async () => {
     const empToken = await getToken('vikram.k@sxit.edu.in');
     const authHeader = { Authorization: `Bearer ${empToken}` };

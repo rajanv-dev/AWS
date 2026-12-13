@@ -60,11 +60,34 @@ describe('Phase 8: Tenant-Scoped S3 File Management', () => {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         fileName: 'huge.zip',
-        mimeType: 'application/zip',
+        mimeType: 'application/pdf',
         fileSize: 10 * 1024 * 1024
       })
     });
     assert.equal(res.statusCode, 400);
+  });
+
+  it('rejects unsupported or dangerous file types with 400 Validation Error', async () => {
+    const token = await getToken('ananya.d@sxit.edu.in');
+    const exeRes = await requestUploadUrlHandler({
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        fileName: 'malware.exe',
+        mimeType: 'application/x-msdownload',
+        fileSize: 2048
+      })
+    });
+    assert.equal(exeRes.statusCode, 400);
+
+    const htmlRes = await requestUploadUrlHandler({
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        fileName: 'xss.html',
+        mimeType: 'text/html',
+        fileSize: 512
+      })
+    });
+    assert.equal(htmlRes.statusCode, 400);
   });
 
   it('prevents EMPLOYEE from deleting files (403) and blocks cross-tenant file access', async () => {

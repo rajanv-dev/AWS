@@ -240,7 +240,7 @@ export const localStore = {
       {
         userId: 'usr_super_01',
         cognitoSub: 'sub_super_01',
-        name: 'Rajiv Sharma',
+        name: 'Rajan',
         email: 'rajiv.owner@tenantcloud.io',
         tenantId: 'platform',
         role: 'SUPER_ADMIN',

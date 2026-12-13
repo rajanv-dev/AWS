@@ -20,6 +20,8 @@ describe('Phase 3: Authentication & RBAC Lambda Handlers', () => {
     assert.equal(res.statusCode, 200);
     const data = JSON.parse(res.body);
     assert.ok(data.token);
+    assert.equal(data.user.name, 'Rajan');
+    assert.equal(data.user.email, 'rajiv.owner@tenantcloud.io');
     assert.equal(data.user.role, 'SUPER_ADMIN');
     assert.equal(data.user.tenantId, 'platform');
   });

@@ -40,6 +40,14 @@ export async function listEmployees(tenantId, { search = '', department = 'ALL' 
 }
 
 export async function createEmployee(tenantId, input, actor) {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const existing = await listEmployeesFromDb(tenantId);
+  if (existing.some((emp) => emp.email.toLowerCase() === normalizedEmail)) {
+    const err = new Error('An employee with this email already exists in your organization');
+    err.statusCode = 409;
+    throw err;
+  }
+
   const now = new Date().toISOString();
   const recordId = `emp_${uuidv4().slice(0, 8)}`;
 
@@ -47,7 +55,7 @@ export async function createEmployee(tenantId, input, actor) {
     recordId,
     tenantId,
     name: input.name.trim(),
-    email: input.email.trim().toLowerCase(),
+    email: normalizedEmail,
     department: input.department.trim(),
     designation: input.designation.trim(),
     role: input.role || 'EMPLOYEE',
